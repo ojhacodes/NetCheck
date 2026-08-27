@@ -28,19 +28,44 @@ async def start_tcp_server():
     except Exception as e:
         logger.error(f"Error starting TCP server: {e}")
 
+class UDPProtocol(asyncio.DatagramProtocol):
+    def connection_made(self, transport):
+        self.transport = transport
+
+    def datagram_received(self, data, addr):
+        logger.info(f"UDP connection from {addr}")
+        self.transport.sendto(b"NETCHECK_UDP_OK\n", addr)
+
+async def start_udp_server():
+    logger.info("Starting UDP server...")
+    try:
+        loop = asyncio.get_running_loop()
+        transport, protocol = await loop.create_datagram_endpoint(
+            lambda: UDPProtocol(),
+            local_addr=('0.0.0.0', 5051)
+        )
+        logger.info('Serving UDP on 0.0.0.0:5051')
+        return transport
+    except Exception as e:
+        logger.error(f"Error starting UDP server: {e}")
+
 tcp_server_task = None
+udp_transport = None
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global tcp_server_task
+    global tcp_server_task, udp_transport
     logger.info("Lifespan startup...")
     # Startup
     tcp_server_task = asyncio.create_task(start_tcp_server())
+    udp_transport = await start_udp_server()
     yield
     # Shutdown
     logger.info("Lifespan shutdown...")
     if tcp_server_task:
         tcp_server_task.cancel()
+    if udp_transport:
+        udp_transport.close()
 
 app = FastAPI(lifespan=lifespan)
 
